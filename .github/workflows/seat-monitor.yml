@@ -1,0 +1,62 @@
+name: Seat monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seat-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCHEDULE_HOST: classes.uwaterloo.ca
+      SEAT_MONITOR_STATE: ${{ github.workspace }}/state/state.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore alert state
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: seat-state-${{ github.run_id }}
+          restore-keys: seat-state-
+
+      - name: Add the schedule site's missing intermediate certificate
+        run: |
+          set -euo pipefail
+          leaf="$(openssl s_client -connect "$SCHEDULE_HOST:443" -servername "$SCHEDULE_HOST" </dev/null 2>/dev/null | openssl x509)"
+          issuer_url="$(printf '%s\n' "$leaf" | openssl x509 -noout -ext authorityInfoAccess | sed -n 's/.*CA Issuers - URI:\(.*\)/\1/p' | head -n 1)"
+          if [[ -z "$issuer_url" ]]; then
+            echo "::error::No CA Issuers URL found in the $SCHEDULE_HOST certificate"
+            exit 1
+          fi
+          curl -fsS --max-time 20 "$issuer_url" -o "$RUNNER_TEMP/issuer.crt"
+          openssl x509 -inform DER -in "$RUNNER_TEMP/issuer.crt" -out "$RUNNER_TEMP/issuer.pem" 2>/dev/null \
+            || openssl x509 -in "$RUNNER_TEMP/issuer.crt" -out "$RUNNER_TEMP/issuer.pem"
+          cat /etc/ssl/certs/ca-certificates.crt "$RUNNER_TEMP/issuer.pem" > "$RUNNER_TEMP/ca-bundle.pem"
+          echo "SSL_CERT_FILE=$RUNNER_TEMP/ca-bundle.pem" >> "$GITHUB_ENV"
+
+      - name: Check seats
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PYTHONPATH: src
+        run: python -m uw_seat_monitor.cli
+
+      - name: Save alert state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: seat-state-${{ github.run_id }}

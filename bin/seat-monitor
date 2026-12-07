@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG_DIR="$HOME/Library/Application Support/uw-seat-monitor"
+TOPIC_FILE="$CONFIG_DIR/ntfy_topic"
+PYTHON="${SEAT_MONITOR_PYTHON:-$PROJECT_DIR/.venv/bin/python}"
+
+if [[ ! -x "$PYTHON" ]]; then
+  echo "error: Python not found at $PYTHON; create the venv and install requirements" >&2
+  exit 2
+fi
+
+if [[ ! -s "$TOPIC_FILE" ]]; then
+  mkdir -p "$CONFIG_DIR"
+  (umask 077 && echo "uw-seat-$(openssl rand -hex 8)" > "$TOPIC_FILE")
+  echo "Created phone alert topic. Subscribe to it in the ntfy app: $(cat "$TOPIC_FILE")"
+fi
+
+export NTFY_TOPIC="$(cat "$TOPIC_FILE")"
+export PYTHONPATH="$PROJECT_DIR/src"
+cd "$PROJECT_DIR"
+exec "$PYTHON" -m uw_seat_monitor.cli "$@"

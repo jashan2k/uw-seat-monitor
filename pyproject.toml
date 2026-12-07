@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uw-seat-monitor"
+version = "0.1.0"
+description = "Alert on Mac and phone when a University of Waterloo course section has an open seat"
+requires-python = ">=3.11"
+dependencies = ["truststore>=0.10; sys_platform == 'darwin'"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
